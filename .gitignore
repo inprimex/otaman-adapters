@@ -45,3 +45,7 @@ secrets.env
 credentials.json
 service-account*.json
 .maestro/
+
+# Editor/tooling backups (e.g. .mcp.json.bak left by `otaman init --update`);
+# the originals they shadow are themselves gitignored.
+*.bak
