@@ -4,17 +4,23 @@ This module defines ``DataClassification`` and ``AdapterCapabilities`` — the
 types that adapters use to declare which data sensitivity tiers their default
 backend is certified to handle.
 
-**Source of truth**: ``otaman_core.routing`` (owned by core-agent, per ADR-003).
-This local copy exists because ``otaman-core`` has not yet published
-``routing.py`` (core-agent task 1.4, ``otaman-router-v1-design`` change).
+**Source of truth**: this module.  ``AdapterCapabilities`` lives here and
+nowhere else — there is no such class in ``otaman-core``.  Every consumer of
+the compliance vocabulary (the ``routing-policy`` capability spec, the
+otaman-router research documents, and the router engine when it exists)
+asserts against the field on this class, never a local copy.
 
-**Migration path**: once ``otaman_core.routing`` is published, replace the
-definitions here with::
+Ruled by ``routing-compliance-intersection`` design D2, which corrected the
+earlier claim — made in this docstring — that ``otaman_core.routing`` was the
+source of truth.  It is not: core's ``otaman-router-v1-design`` task 1.4
+delivered a research document, not a published module, so the import that
+claim implied would have pointed three consumers at a class that does not
+exist.  Do not reinstate it without a contract change; a future move to core
+is a deliberate decision, not an assumed inevitability.
 
-    from otaman_core.routing import DataClassification, AdapterCapabilities
-
-and update the adapters' imports accordingly.  The dataclass field names and
-enum values are intentionally identical to the core definitions.
+**Canonical spelling**: the field is ``compliance``.  ``allowed_classifications``
+and ``compliance_clearances`` are known drift spellings from the router
+research docs and are not valid here; see ``TestComplianceVocabularySeam``.
 """
 
 from __future__ import annotations
@@ -26,8 +32,8 @@ from enum import Enum
 class DataClassification(str, Enum):
     """Ordered sensitivity tiers for data handled in a task.
 
-    Mirrors ``otaman_core.routing.DataClassification`` (the canonical
-    data-classification levels used by the platform's routing layer).
+    The canonical data-classification levels used by the platform's routing
+    layer.  Defined here, not mirrored from elsewhere (design D2).
 
     INTERNAL   — non-public data with no regulatory label; suitable for any
                  backend the operator has vetted.

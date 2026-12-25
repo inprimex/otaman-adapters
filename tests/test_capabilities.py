@@ -241,3 +241,71 @@ class TestBackwardCompatibility:
 
         assert isinstance(ClaudeCodeAdapter(), SkillAdapter)
         assert isinstance(OpenAIAgentsAdapter(), SkillAdapter)
+
+
+# ---------------------------------------------------------------------------
+# Compliance-vocabulary seam — routing-compliance-intersection 3.1
+# ---------------------------------------------------------------------------
+
+
+class TestComplianceVocabularySeam:
+    """The spelling contract three repos assert against.
+
+    `routing-compliance-intersection` design D2 rules that this module owns the
+    compliance vocabulary and that every consumer — the `routing-policy`
+    capability spec, the otaman-router research documents, and the router
+    engine when it exists — asserts against the field defined HERE rather than
+    keeping a local copy.
+
+    The tests above lock the enum's *values* and `clears()` behaviour.  These
+    lock the *names*, which is what a consumer actually greps for.  Three
+    spellings for this one concept were in simultaneous use when the seam was
+    ruled (spec `compliance`, research doc `allowed_classifications`, rule-1
+    input table `compliance_clearances`), so a rename here is a cross-repo
+    contract break and must fail locally first.
+    """
+
+    CANONICAL_FIELD = "compliance"
+    DRIFT_SPELLINGS = ("allowed_classifications", "compliance_clearances")
+
+    def test_canonical_field_name_is_compliance(self):
+        from dataclasses import fields
+
+        names = {f.name for f in fields(AdapterCapabilities)}
+        assert self.CANONICAL_FIELD in names, (
+            f"AdapterCapabilities must expose a field named "
+            f"'{self.CANONICAL_FIELD}' — consumers in otaman-specs and "
+            f"otaman-router assert against this name (design D2). Found: {names}"
+        )
+
+    def test_drift_spellings_are_not_defined(self):
+        from dataclasses import fields
+
+        names = {f.name for f in fields(AdapterCapabilities)}
+        for drift in self.DRIFT_SPELLINGS:
+            assert drift not in names, (
+                f"'{drift}' is a known drift spelling from the router research "
+                f"docs, corrected to '{self.CANONICAL_FIELD}' by design D2. "
+                f"Defining it here re-opens the divergence the seam closes."
+            )
+
+    def test_canonical_classification_wire_values(self):
+        """The strings consumers match on, pinned independently of member names."""
+        assert [dc.value for dc in DataClassification] == [
+            "internal",
+            "sensitive",
+            "pii",
+            "phi",
+            "regulated",
+        ]
+
+    def test_vocabulary_is_defined_here_not_imported_from_core(self):
+        """D2: there is no otaman_core.routing to re-export from.
+
+        If core ever publishes one, this test failing is the intended signal to
+        make that a deliberate contract change rather than a silent re-point.
+        """
+        import otaman_adapters.capabilities as caps
+
+        assert AdapterCapabilities.__module__ == caps.__name__
+        assert DataClassification.__module__ == caps.__name__
