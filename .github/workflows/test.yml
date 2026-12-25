@@ -35,6 +35,20 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "pyproject.toml"
 
+      # routing-compliance-intersection D2b: DataClassification is defined in
+      # BOTH this repo and otaman_core.routing until the migration lands, and
+      # the ruling requires an equality test over the two for as long as that
+      # is true. The lock FAILS rather than skips when core is absent, so it
+      # needs core on disk. Same checkout the changelog gate already uses; the
+      # test imports it scoped, never via pytest pythonpath (a global path entry
+      # resolves easy8's ImportError fallback to core and reds 23 unrelated
+      # tests).
+      - name: Checkout otaman-core (D2b vocabulary lock)
+        uses: actions/checkout@v7
+        with:
+          repository: inprimex/otaman-core
+          path: otaman-core
+
       - name: Install dependencies
         run: uv sync --extra dev
 
