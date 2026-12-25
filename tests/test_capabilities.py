@@ -417,6 +417,17 @@ class TestInterimVocabularyDuplicationLock:
                 "UP042 to a non-str base) breaks PHI clearance silently — the "
                 "members still match, and every equality assertion still passes."
             )
+            # issubclass(..., str) is True for StrEnum too, so it alone does not
+            # catch a switch to it. core-agent's assertion (20261225T192123),
+            # adopted here: StrEnum changes __str__ to the bare value, which is
+            # a wire-format change even though membership still crosses.
+            assert str(enum_cls.PHI) == "DataClassification.PHI", (
+                f"{label}'s DataClassification looks like a StrEnum: str() "
+                f"returned {str(enum_cls.PHI)!r} rather than 'DataClassification.PHI'. "
+                "Membership still crosses, so every other assertion here passes, "
+                "but str()/f-string rendering of a classification changed — "
+                "check anything that serialises one before accepting this."
+            )
 
     def test_cross_class_membership_matches_same_class_membership(self):
         """A core-typed classification must resolve against an adapters-typed tuple."""
