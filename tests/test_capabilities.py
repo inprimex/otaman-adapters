@@ -389,3 +389,56 @@ class TestInterimVocabularyDuplicationLock:
         import otaman_adapters.easy8 as e8
 
         assert e8.PmIssue.__module__ == "otaman_adapters.easy8"
+
+    # -- the property rule 1 actually depends on -----------------------------
+    #
+    # Name/value equality above is necessary but NOT sufficient. router-agent
+    # measured the window from the consuming side (20261225T192027): across the
+    # two classes `isinstance` does NOT cross and identity does NOT cross, yet
+    # membership DOES — because both are `str` enums, so `in` falls back to
+    # string equality. Rule 1 is specified as a membership test
+    # (`task_classification in adapter.capabilities.compliance`), so it works
+    # across the window today by exactly that mechanism.
+    #
+    # Their words for it: "accidental correctness that stops being correct the
+    # moment anything tightens to isinstance or either side stops being a str
+    # enum." Both of those are one small edit away — core's declaration carries
+    # `# noqa: UP042`, and ruff's suggested fix for UP042 is a different base
+    # class. So the lock asserts the mechanism, not just the members.
+
+    def test_both_enums_remain_str_backed(self):
+        core_dc = self._core_routing()
+        for label, enum_cls in (("adapters", DataClassification), ("core", core_dc)):
+            assert issubclass(enum_cls, str), (
+                f"{label}'s DataClassification is no longer a `str` enum. While "
+                "two definitions exist, cross-repo membership relies on string "
+                "equality: rule 1 compares a core-typed classification against "
+                "this repo's compliance tuple. Dropping `str` (e.g. 'fixing' "
+                "UP042 to a non-str base) breaks PHI clearance silently — the "
+                "members still match, and every equality assertion still passes."
+            )
+            # issubclass(..., str) is True for StrEnum too, so it alone does not
+            # catch a switch to it. core-agent's assertion (20261225T192123),
+            # adopted here: StrEnum changes __str__ to the bare value, which is
+            # a wire-format change even though membership still crosses.
+            assert str(enum_cls.PHI) == "DataClassification.PHI", (
+                f"{label}'s DataClassification looks like a StrEnum: str() "
+                f"returned {str(enum_cls.PHI)!r} rather than 'DataClassification.PHI'. "
+                "Membership still crosses, so every other assertion here passes, "
+                "but str()/f-string rendering of a classification changed — "
+                "check anything that serialises one before accepting this."
+            )
+
+    def test_cross_class_membership_matches_same_class_membership(self):
+        """A core-typed classification must resolve against an adapters-typed tuple."""
+        core_dc = self._core_routing()
+        caps = AdapterCapabilities.for_levels(
+            DataClassification.INTERNAL,
+            DataClassification.SENSITIVE,
+        )
+        # cleared tiers must be seen as cleared when named by core's enum
+        assert core_dc.SENSITIVE in caps.compliance
+        assert caps.clears(core_dc.SENSITIVE) is True
+        # and uncleared tiers must stay refused — the direction that matters
+        assert core_dc.PHI not in caps.compliance
+        assert caps.clears(core_dc.PHI) is False
