@@ -309,3 +309,83 @@ class TestComplianceVocabularySeam:
 
         assert AdapterCapabilities.__module__ == caps.__name__
         assert DataClassification.__module__ == caps.__name__
+
+
+# ---------------------------------------------------------------------------
+# Interim duplication lock — routing-compliance-intersection design D2b
+# ---------------------------------------------------------------------------
+
+
+class TestInterimVocabularyDuplicationLock:
+    """`DataClassification` exists in TWO repos right now, on purpose.
+
+    Design D2b (2026-12-25) holds the migration to `otaman_core.routing` until
+    after v0.5.25, because core publishes the module but no consumer can import
+    it: core has no publish workflow, its newest tag predates the module, and
+    PyPI 404s. The ruling is explicit that the half-landed state is the
+    dangerous one — two definitions of the type that gates PHI routing, with
+    nothing asserting they agree, is the defect this change exists to remove —
+    and so requires this lock for as long as both definitions exist.
+
+    Deleted, not relaxed, when the migration lands: at that point there is one
+    definition and nothing to compare.
+
+    Why a scoped `sys.path` insert rather than a pytest `pythonpath` entry:
+    putting core on the path globally makes `otaman_adapters.easy8`'s
+    ImportError fallback resolve to core's real pm_sync types, which turns 23
+    unrelated tests red (core-agent, measured 20261225T164355). Importing here,
+    after easy8 is already bound, locks the vocabulary without dragging in the
+    stand-in migration that D2b holds.
+    """
+
+    @staticmethod
+    def _core_routing():
+        """Import `otaman_core.routing` without putting core on the global path."""
+        import os
+        import pathlib
+        import sys
+
+        candidates = [
+            os.environ.get("OTAMAN_CORE_SRC"),
+            "../otaman-core/src",  # dev fleet sibling layout
+            "otaman-core/src",  # CI, same path the changelog gate checks it out to
+        ]
+        for cand in candidates:
+            if not cand:
+                continue
+            src = pathlib.Path(cand)
+            if (src / "otaman_core" / "routing.py").exists():
+                resolved = str(src.resolve())
+                if resolved not in sys.path:
+                    sys.path.insert(0, resolved)
+                from otaman_core.routing import DataClassification
+
+                return DataClassification
+        raise AssertionError(
+            "D2b interim lock could NOT RUN: otaman_core.routing was not found. "
+            f"Looked in: {[c for c in candidates if c]}. A lock that does not "
+            "execute is the unguarded duplicate it was added to prevent — set "
+            "OTAMAN_CORE_SRC or provide a sibling otaman-core checkout rather "
+            "than skipping this test."
+        )
+
+    def test_members_and_values_match_core_exactly(self):
+        core_dc = self._core_routing()
+        mine = [(m.name, m.value) for m in DataClassification]
+        theirs = [(m.name, m.value) for m in core_dc]
+        assert mine == theirs, (
+            "DataClassification has DRIFTED from otaman_core.routing while both "
+            "definitions exist (design D2b). This gates PHI routing — reconcile "
+            f"before merging.\n  adapters: {mine}\n  core:     {theirs}"
+        )
+
+    def test_easy8_still_uses_its_standins(self):
+        """The lock must not have globally exposed core to the rest of the suite.
+
+        If this fails, importing core leaked into easy8 and the 23 drifted
+        stand-in failures D2b defers are about to appear for an unrelated reason.
+        """
+        self._core_routing()
+        import otaman_adapters.easy8 as e8
+
+        assert e8.PmIssue.__module__ == "otaman_adapters.easy8"

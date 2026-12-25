@@ -49,3 +49,7 @@ service-account*.json
 # Editor/tooling backups (e.g. .mcp.json.bak left by `otaman init --update`);
 # the originals they shadow are themselves gitignored.
 *.bak
+
+# otaman-core checked out by CI for the D2b vocabulary lock (and the
+# changelog gate); never part of this package and not ours to lint.
+otaman-core/
