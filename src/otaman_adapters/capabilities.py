@@ -4,19 +4,29 @@ This module defines ``DataClassification`` and ``AdapterCapabilities`` — the
 types that adapters use to declare which data sensitivity tiers their default
 backend is certified to handle.
 
-**Source of truth**: this module.  ``AdapterCapabilities`` lives here and
-nowhere else — there is no such class in ``otaman-core``.  Every consumer of
-the compliance vocabulary (the ``routing-policy`` capability spec, the
-otaman-router research documents, and the router engine when it exists)
-asserts against the field on this class, never a local copy.
+**Source of truth — the two types differ, and conflating them is the error
+this paragraph exists to prevent.**  ``routing-compliance-intersection``
+design D2 first ruled both canonical here; its own correction (ruled
+2026-12-25, recorded as D2b) split them:
 
-Ruled by ``routing-compliance-intersection`` design D2, which corrected the
-earlier claim — made in this docstring — that ``otaman_core.routing`` was the
-source of truth.  It is not: core's ``otaman-router-v1-design`` task 1.4
-delivered a research document, not a published module, so the import that
-claim implied would have pointed three consumers at a class that does not
-exist.  Do not reinstate it without a contract change; a future move to core
-is a deliberate decision, not an assumed inevitability.
+* ``AdapterCapabilities`` — **canonical here.**  The DECLARATION: which
+  clearances a given adapter grants.  It lives in this module and nowhere
+  else; there is no such class in ``otaman-core``.  Every consumer asserts
+  against the ``compliance`` field on this class, never a local copy.
+* ``DataClassification`` — **canonical in** ``otaman_core.routing`` (core
+  #154).  The VOCABULARY: the tiers a declaration draws from.  The copy below
+  is a deliberate, locked interim, not the home.
+
+The migration of the enum is held (D2b part 1) because core publishes no
+artifact a consumer can import — no publish workflow, newest tag predates the
+routing module, PyPI 404s.  Whether this package accepts a hard dependency on
+core once that is solved is adapters-agent's call (D2b part 3) and is taken
+when the migration is scheduled, not under release pressure.
+
+While both definitions exist, ``TestInterimVocabularyDuplicationLock`` asserts
+they agree — members, wire values, ``str`` backing, and the cross-class
+membership rule 1 actually relies on.  Two definitions with that lock are a
+stated interim; two without it are the defect (D2b part 2).
 
 **Canonical spelling**: the field is ``compliance``.  ``allowed_classifications``
 and ``compliance_clearances`` are known drift spellings from the router
@@ -32,8 +42,15 @@ from enum import Enum
 class DataClassification(str, Enum):
     """Ordered sensitivity tiers for data handled in a task.
 
-    The canonical data-classification levels used by the platform's routing
-    layer.  Defined here, not mirrored from elsewhere (design D2).
+    **Not canonical here.**  The canonical home is ``otaman_core.routing``
+    (design D2b, superseding D2's original ruling).  This definition is a
+    locked interim copy, kept only because core publishes no importable
+    artifact yet, and deleted — not relaxed — when the migration lands.
+
+    Byte-identical to core's by requirement, and held that way by
+    ``TestInterimVocabularyDuplicationLock``.  Do not edit a member or a value
+    here without making the same edit in core: this enum gates PHI routing,
+    and the two are compared across repos by string equality.
 
     INTERNAL   — non-public data with no regulatory label; suitable for any
                  backend the operator has vetted.
