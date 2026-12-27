@@ -47,9 +47,13 @@ uv run ruff format --check .      # format check
 - Every shipped-code PR adds a customer-facing changelog fragment
   `changelog.d/<pr>.<category>.md` (see `changelog.d/README.md`); CI blocks the
   merge otherwise. Docs/CI/test-only PRs pass automatically, or put
-  `changelog: exempt` in the PR body. After a release cut, the
-  `fragments-consumed` bus signal names the consumed files — clear them with
-  `otaman release clear-fragments <manifest>` (never by glob).
+  `changelog: exempt` in the PR body. **After a release cut, clear this repo's
+  consumed fragments by reading the release's MANIFEST — do not wait to be
+  told.** `ls ../otaman-deploy/release-manifests/`, then `otaman release
+  clear-fragments <manifest>` (never by glob). There is no notification to
+  wait for: the `fragments-consumed` signal this file used to name was
+  measured at 0 messages across the whole bus and archive, against 885 for
+  `task-complete` (release-bookkeeping-no-main-push 7b, design D9).
 
 ## For AI assistants / automated contributors
 
