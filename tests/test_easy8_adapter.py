@@ -14,6 +14,8 @@ import pytest
 
 # Import the module under test.  The easy8 module provides its own stand-in
 # dataclasses when otaman-core is absent, so this always works.
+from otaman_core.pm_sync import SpecChange
+
 from otaman_adapters.easy8 import (
     EASY8_CAPABILITIES,
     Easy8Adapter,
@@ -350,7 +352,7 @@ class TestHandleInboundEvent:
         adapter = Easy8Adapter("https://es.example.com", "apikey")
         payload = {"action": "create", "issue": {"id": 1}, "extra": "data"}
         event = adapter.handle_inbound_event(payload)
-        assert event.payload is payload
+        assert event.raw is payload
 
 
 # ---------------------------------------------------------------------------
@@ -447,9 +449,13 @@ class TestAgentIdentification:
         if mode is not None:
             adapter.set_agent_identification(mode)
         with patch("urllib.request.urlopen", side_effect=self._pre() + [self._issue_resp()]) as m:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="core-agent", spec_path="s/p", jtbd_id="J-1")
+            sc = SpecChange(
+                title="T",
+                agent_name="core-agent",
+                spec_path="s/p",
+                jtbd_id="J-1",
+                change_name="chg",
+            )
             adapter.create_issue(sc)
         return json.loads(m.call_args_list[2][0][0].data)["issue"]
 
@@ -531,9 +537,13 @@ class TestCreateIssue:
             "urllib.request.urlopen",
             side_effect=self._responses(self._issue_resp(composed)),
         ) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title=composed, agent_name="core-agent")
+            sc = SpecChange(
+                title=composed,
+                agent_name="core-agent",
+                change_name="chg",
+                spec_path="s/p",
+                jtbd_id="J-1",
+            )
             adapter.create_issue(sc)
 
         post_req = mock_open.call_args_list[3][0][0]
@@ -544,9 +554,13 @@ class TestCreateIssue:
         """Issue payload must include tracker_id resolved from tracker name."""
         adapter = Easy8Adapter("https://es.example.com", "apikey")
         with patch("urllib.request.urlopen", side_effect=self._responses()) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="My issue", agent_name="core-agent")
+            sc = SpecChange(
+                title="My issue",
+                agent_name="core-agent",
+                change_name="chg",
+                spec_path="s/p",
+                jtbd_id="J-1",
+            )
             adapter.create_issue(sc)
 
         post_req = mock_open.call_args_list[3][0][0]
@@ -557,9 +571,13 @@ class TestCreateIssue:
         """Issue payload must include priority_id resolved to 'normal'."""
         adapter = Easy8Adapter("https://es.example.com", "apikey")
         with patch("urllib.request.urlopen", side_effect=self._responses()) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="My issue", agent_name="core-agent")
+            sc = SpecChange(
+                title="My issue",
+                agent_name="core-agent",
+                change_name="chg",
+                spec_path="s/p",
+                jtbd_id="J-1",
+            )
             adapter.create_issue(sc)
 
         post_req = mock_open.call_args_list[3][0][0]
@@ -569,9 +587,13 @@ class TestCreateIssue:
     def test_posts_to_issues_json(self):
         adapter = Easy8Adapter("https://es.example.com", "apikey")
         with patch("urllib.request.urlopen", side_effect=self._responses()) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="Spec", agent_name="spec-agent")
+            sc = SpecChange(
+                title="Spec",
+                agent_name="spec-agent",
+                change_name="chg",
+                spec_path="s/p",
+                jtbd_id="J-1",
+            )
             adapter.create_issue(sc)
 
         post_req = mock_open.call_args_list[3][0][0]
@@ -601,9 +623,9 @@ class TestCreateIssue:
                 self._issue_resp(),
             ],
         ) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a")
+            sc = SpecChange(
+                title="T", agent_name="a", change_name="chg", spec_path="s/p", jtbd_id="J-1"
+            )
             result = adapter.create_issue(sc)
 
         post_req = mock_open.call_args_list[3][0][0]
@@ -634,9 +656,9 @@ class TestCreateIssue:
                 self._issue_resp(),
             ],
         ) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a")
+            sc = SpecChange(
+                title="T", agent_name="a", change_name="chg", spec_path="s/p", jtbd_id="J-1"
+            )
             result = adapter.create_issue(sc)
 
         post_req = mock_open.call_args_list[3][0][0]
@@ -855,9 +877,9 @@ class TestCustomFieldCache:
         )
         resps = self._std_pre_resps() + [self._issue_resp()]
         with patch("urllib.request.urlopen", side_effect=resps) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a", spec_path="s/p", jtbd_id="J-1")
+            sc = SpecChange(
+                title="T", agent_name="a", spec_path="s/p", jtbd_id="J-1", change_name="chg"
+            )
             adapter.create_issue(sc)
 
         urls = [c[0][0].full_url for c in mock_open.call_args_list]
@@ -883,9 +905,9 @@ class TestCustomFieldCache:
         )
         resps = self._std_pre_resps() + [cf_resp, self._issue_resp()]
         with patch("urllib.request.urlopen", side_effect=resps) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="ag", spec_path="p/q", jtbd_id="J-2")
+            sc = SpecChange(
+                title="T", agent_name="ag", spec_path="p/q", jtbd_id="J-2", change_name="chg"
+            )
             adapter.create_issue(sc)
 
         post_body = json.loads(mock_open.call_args_list[3][0][0].data)
@@ -906,9 +928,9 @@ class TestCustomFieldCache:
         # Second call: all caches warm → only POST
         resps = self._std_pre_resps() + [self._issue_resp(), self._issue_resp()]
         with patch("urllib.request.urlopen", side_effect=resps) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a")
+            sc = SpecChange(
+                title="T", agent_name="a", change_name="chg", spec_path="s/p", jtbd_id="J-1"
+            )
             adapter.create_issue(sc)
             adapter.create_issue(sc)
 
@@ -922,9 +944,9 @@ class TestCustomFieldCache:
         cf_resp = _make_response({"custom_fields": []})
         resps = self._std_pre_resps() + [cf_resp, self._issue_resp()]
         with patch("urllib.request.urlopen", side_effect=resps):
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a")
+            sc = SpecChange(
+                title="T", agent_name="a", change_name="chg", spec_path="s/p", jtbd_id="J-1"
+            )
             result = adapter.create_issue(sc)
 
         assert result.id == 55
@@ -934,9 +956,14 @@ class TestCustomFieldCache:
         adapter = Easy8Adapter("https://es.example.com", "k")
         resps = self._std_pre_resps() + [_make_response({"custom_fields": []}), self._issue_resp()]
         with patch("urllib.request.urlopen", side_effect=resps) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a", description="Full proposal text here.")
+            sc = SpecChange(
+                title="T",
+                agent_name="a",
+                description="Full proposal text here.",
+                change_name="chg",
+                spec_path="s/p",
+                jtbd_id="J-1",
+            )
             adapter.create_issue(sc)
 
         post_body = json.loads(mock_open.call_args_list[3][0][0].data)
@@ -947,9 +974,9 @@ class TestCustomFieldCache:
         adapter = Easy8Adapter("https://es.example.com", "k")
         resps = self._std_pre_resps() + [_make_response({"custom_fields": []}), self._issue_resp()]
         with patch("urllib.request.urlopen", side_effect=resps) as mock_open:
-            from otaman_adapters.easy8 import SpecChange
-
-            sc = SpecChange(title="T", agent_name="a")
+            sc = SpecChange(
+                title="T", agent_name="a", change_name="chg", spec_path="s/p", jtbd_id="J-1"
+            )
             adapter.create_issue(sc)
 
         post_body = json.loads(mock_open.call_args_list[3][0][0].data)

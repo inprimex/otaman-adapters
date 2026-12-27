@@ -330,44 +330,37 @@ class TestInterimVocabularyDuplicationLock:
     Deleted, not relaxed, when the migration lands: at that point there is one
     definition and nothing to compare.
 
-    Why a scoped `sys.path` insert rather than a pytest `pythonpath` entry:
-    putting core on the path globally makes `otaman_adapters.easy8`'s
-    ImportError fallback resolve to core's real pm_sync types, which turns 23
-    unrelated tests red (core-agent, measured 20261225T164355). Importing here,
-    after easy8 is already bound, locks the vocabulary without dragging in the
-    stand-in migration that D2b holds.
+    The scoped `sys.path` insert is now redundant — otaman-core is a pinned
+    dependency as of the vocabulary-move step, so `otaman_core.routing` imports
+    directly. It is left in place because this whole class is deleted in the
+    second PR of that step, and rewriting a test on its way out adds risk for
+    no gain. `test_easy8_still_uses_its_standins` WAS here and is gone: easy8
+    now imports core's real pm_sync types deliberately, so the decoupling it
+    asserted has ended.
     """
 
     @staticmethod
     def _core_routing():
-        """Import `otaman_core.routing` without putting core on the global path."""
-        import os
-        import pathlib
-        import sys
+        """Import `otaman_core.routing` from the PINNED dependency.
 
-        candidates = [
-            os.environ.get("OTAMAN_CORE_SRC"),
-            "../otaman-core/src",  # dev fleet sibling layout
-            "otaman-core/src",  # CI, same path the changelog gate checks it out to
-        ]
-        for cand in candidates:
-            if not cand:
-                continue
-            src = pathlib.Path(cand)
-            if (src / "otaman_core" / "routing.py").exists():
-                resolved = str(src.resolve())
-                if resolved not in sys.path:
-                    sys.path.insert(0, resolved)
-                from otaman_core.routing import DataClassification
-
-                return DataClassification
-        raise AssertionError(
-            "D2b interim lock could NOT RUN: otaman_core.routing was not found. "
-            f"Looked in: {[c for c in candidates if c]}. A lock that does not "
-            "execute is the unguarded duplicate it was added to prevent — set "
-            "OTAMAN_CORE_SRC or provide a sibling otaman-core checkout rather "
-            "than skipping this test."
-        )
+        Before the vocabulary-move step this resolved core through a scoped
+        `sys.path` insert, because core was not installed. It is now pinned by
+        sha in `project.dependencies`, so a path insert would shadow the pinned
+        build with whatever a CI checkout of core's main happens to contain —
+        the lock would then assert against a core we do not depend on, which is
+        the mislabelled-comparison shape this lock exists to catch.
+        """
+        try:
+            from otaman_core.routing import DataClassification
+        except ImportError as exc:  # pragma: no cover - dependency is pinned
+            raise AssertionError(
+                "D2b interim lock could NOT RUN: otaman_core.routing is not "
+                "importable, but otaman-core is a pinned dependency — so this "
+                "is an environment fault, not an absent sibling. A lock that "
+                "does not execute is the unguarded duplicate it was added to "
+                f"prevent. Underlying error: {exc}"
+            ) from exc
+        return DataClassification
 
     def test_members_and_values_match_core_exactly(self):
         core_dc = self._core_routing()
@@ -378,33 +371,6 @@ class TestInterimVocabularyDuplicationLock:
             "definitions exist (design D2b). This gates PHI routing — reconcile "
             f"before merging.\n  adapters: {mine}\n  core:     {theirs}"
         )
-
-    def test_easy8_still_uses_its_standins(self):
-        """The lock must not have globally exposed core to the rest of the suite.
-
-        If this fails, importing core leaked into easy8 and the 23 drifted
-        stand-in failures D2b defers are about to appear for an unrelated reason.
-        """
-        self._core_routing()
-        import otaman_adapters.easy8 as e8
-
-        assert e8.PmIssue.__module__ == "otaman_adapters.easy8"
-
-    # -- the property rule 1 actually depends on -----------------------------
-    #
-    # Name/value equality above is necessary but NOT sufficient. router-agent
-    # measured the window from the consuming side (20261225T192027): across the
-    # two classes `isinstance` does NOT cross and identity does NOT cross, yet
-    # membership DOES — because both are `str` enums, so `in` falls back to
-    # string equality. Rule 1 is specified as a membership test
-    # (`task_classification in adapter.capabilities.compliance`), so it works
-    # across the window today by exactly that mechanism.
-    #
-    # Their words for it: "accidental correctness that stops being correct the
-    # moment anything tightens to isinstance or either side stops being a str
-    # enum." Both of those are one small edit away — core's declaration carries
-    # `# noqa: UP042`, and ruff's suggested fix for UP042 is a different base
-    # class. So the lock asserts the mechanism, not just the members.
 
     def test_both_enums_remain_str_backed(self):
         core_dc = self._core_routing()
