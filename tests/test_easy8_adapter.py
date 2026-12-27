@@ -991,3 +991,66 @@ class TestCustomFieldCache:
         )
         assert adapter._platform_custom_fields == {"jtbd-id": 42}
         assert adapter._custom_field_cache == {}
+
+
+# ---------------------------------------------------------------------------
+# Inbound optionals: absent must be None, not "" (core-agent 20261227T135317)
+# ---------------------------------------------------------------------------
+
+
+class TestInboundOptionalsAreNoneWhenAbsent:
+    """`""` is strictly worse than absence for these three fields.
+
+    otaman-bridge branches on is-None to RECOVER a missing value from the raw
+    custom fields (`pm_sync_handler.py:371` spec_path, `:377` new_status) and
+    only then gates on truthiness (`:389`). An empty string is falsey but not
+    None, so it skips the recovery AND fails the gate: an issue marked Done
+    with a spec path produces no bus message at all, silently.
+
+    Shipped as `""` in #50 and corrected here; these tests exist so the
+    coercion cannot come back as a tidy-looking `str(x or "")`.
+    """
+
+    def test_all_three_optionals_are_none_for_a_bare_payload(self):
+        adapter = Easy8Adapter("https://es.example.com", "apikey")
+        ev = adapter.handle_inbound_event({"action": "issue_updated", "issue": {"id": 7}})
+        assert ev.issue_subject is None
+        assert ev.new_status is None
+        assert ev.spec_path is None
+
+    def test_empty_strings_in_the_payload_also_normalise_to_none(self):
+        """A present-but-empty field is absence, not a value."""
+        adapter = Easy8Adapter("https://es.example.com", "apikey")
+        ev = adapter.handle_inbound_event(
+            {
+                "action": "issue_updated",
+                "issue": {"id": 7, "subject": "", "status": {"name": ""}},
+            }
+        )
+        assert ev.issue_subject is None
+        assert ev.new_status is None
+
+    def test_present_values_still_come_through(self):
+        adapter = Easy8Adapter("https://es.example.com", "apikey")
+        ev = adapter.handle_inbound_event(
+            {
+                "action": "issue_updated",
+                "issue": {
+                    "id": 7,
+                    "subject": "Ship it",
+                    "status": {"name": "Done"},
+                    "custom_fields": [{"name": "spec-path", "value": "openspec/x.md"}],
+                },
+            }
+        )
+        assert ev.issue_subject == "Ship it"
+        assert ev.new_status == "Done"
+        assert ev.spec_path == "openspec/x.md"
+
+    def test_reader_accepts_the_spelling_this_module_writes(self):
+        """easy8 writes 'spec-path'; omitting it from the read set meant easy8
+        could not read back a field it had written itself, and bridge reads the
+        same hyphenated spelling."""
+        from otaman_adapters.easy8 import _SPEC_PATH_CF_NAMES
+
+        assert "spec-path" in _SPEC_PATH_CF_NAMES

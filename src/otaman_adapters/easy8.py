@@ -33,7 +33,11 @@ from otaman_core.pm_sync import (
 # ---------------------------------------------------------------------------
 
 # Custom-field names an Easy8 instance may use to carry a spec path.
-_SPEC_PATH_CF_NAMES = {"spec path", "spec_path", "specpath"}
+# Must include "spec-path": that is the spelling this module WRITES (see
+# _FIELD_MAP below and the cf_map read in list_issues), and the one
+# otaman-bridge reads (pm_sync_handler.py:375). Omitting it meant easy8 could
+# not read back a field it had written itself.
+_SPEC_PATH_CF_NAMES = {"spec-path", "spec path", "spec_path", "specpath"}
 
 EASY8_CAPABILITIES = PmAdapterCapabilities(
     issue_comments=True,
@@ -423,26 +427,35 @@ class Easy8Adapter(PmSyncAdapter):  # type: ignore[misc]
         # 2026-12-27 this method constructed the type with a `payload=` keyword it
         # does not have, and omitted four it requires — invisible because the
         # ImportError stand-in (which did have `payload`) was what ever ran.
-        # Redmine webhooks do not carry a spec path, so it is read from the
-        # agent/spec custom fields when present and is "" otherwise.
+        #
+        # ABSENT MUST BE None, NOT "" — all three of issue_subject, new_status
+        # and spec_path are `str | None` on core's type, and otaman-bridge
+        # branches on is-None to RECOVER a missing value from the raw custom
+        # fields (pm_sync_handler.py:371 for spec_path, :377 for new_status)
+        # before gating on truthiness (:389). An empty string is falsey but NOT
+        # None: it skips the recovery AND fails the gate, so "" is strictly
+        # worse than absence — an issue marked Done WITH a spec path produces no
+        # bus message at all, silently. Measured by core-agent end to end
+        # (20261227T135317); core #193 now states it in the docstring.
         subject = raw_issue.get("subject") if isinstance(raw_issue, dict) else None
+        issue_subject = str(subject) if subject else None
+
         raw_status = raw_issue.get("status") if isinstance(raw_issue, dict) else None
         if isinstance(raw_status, dict):
-            new_status = str(raw_status.get("name") or "")
-        else:
-            new_status = str(raw_status or "")
+            raw_status = raw_status.get("name")
+        new_status = str(raw_status) if raw_status else None
 
-        spec_path = ""
+        spec_path = None
         for cf in raw_issue.get("custom_fields") or [] if isinstance(raw_issue, dict) else []:
             if isinstance(cf, dict) and str(cf.get("name", "")).lower() in _SPEC_PATH_CF_NAMES:
-                spec_path = str(cf.get("value") or "")
+                spec_path = str(cf.get("value")) if cf.get("value") else None
                 break
 
         return PmInboundEvent(
             event_type=str(action),
             project_id=project_id,
             issue_id=issue_id,
-            issue_subject=str(subject or ""),
+            issue_subject=issue_subject,
             new_status=new_status,
             spec_path=spec_path,
             raw=payload,
