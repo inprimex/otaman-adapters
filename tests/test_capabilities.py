@@ -299,112 +299,22 @@ class TestComplianceVocabularySeam:
             "regulated",
         ]
 
-    def test_vocabulary_is_defined_here_not_imported_from_core(self):
-        """D2: there is no otaman_core.routing to re-export from.
+    def test_the_two_types_live_where_the_split_says_they_do(self):
+        """D2b split the declaration from the vocabulary; lock both ends.
 
-        If core ever publishes one, this test failing is the intended signal to
-        make that a deliberate contract change rather than a silent re-point.
+        This replaces `test_vocabulary_is_defined_here_not_imported_from_core`,
+        which asserted the PRE-correction ruling. Its failure on 2026-12-25 was
+        the intended signal that the move had happened — kept as a rename rather
+        than a deletion so the inversion is visible in history.
         """
         import otaman_adapters.capabilities as caps
 
-        assert AdapterCapabilities.__module__ == caps.__name__
-        assert DataClassification.__module__ == caps.__name__
-
-
-# ---------------------------------------------------------------------------
-# Interim duplication lock — routing-compliance-intersection design D2b
-# ---------------------------------------------------------------------------
-
-
-class TestInterimVocabularyDuplicationLock:
-    """`DataClassification` exists in TWO repos right now, on purpose.
-
-    Design D2b (2026-12-25) holds the migration to `otaman_core.routing` until
-    after v0.5.25, because core publishes the module but no consumer can import
-    it: core has no publish workflow, its newest tag predates the module, and
-    PyPI 404s. The ruling is explicit that the half-landed state is the
-    dangerous one — two definitions of the type that gates PHI routing, with
-    nothing asserting they agree, is the defect this change exists to remove —
-    and so requires this lock for as long as both definitions exist.
-
-    Deleted, not relaxed, when the migration lands: at that point there is one
-    definition and nothing to compare.
-
-    The scoped `sys.path` insert is now redundant — otaman-core is a pinned
-    dependency as of the vocabulary-move step, so `otaman_core.routing` imports
-    directly. It is left in place because this whole class is deleted in the
-    second PR of that step, and rewriting a test on its way out adds risk for
-    no gain. `test_easy8_still_uses_its_standins` WAS here and is gone: easy8
-    now imports core's real pm_sync types deliberately, so the decoupling it
-    asserted has ended.
-    """
-
-    @staticmethod
-    def _core_routing():
-        """Import `otaman_core.routing` from the PINNED dependency.
-
-        Before the vocabulary-move step this resolved core through a scoped
-        `sys.path` insert, because core was not installed. It is now pinned by
-        sha in `project.dependencies`, so a path insert would shadow the pinned
-        build with whatever a CI checkout of core's main happens to contain —
-        the lock would then assert against a core we do not depend on, which is
-        the mislabelled-comparison shape this lock exists to catch.
-        """
-        try:
-            from otaman_core.routing import DataClassification
-        except ImportError as exc:  # pragma: no cover - dependency is pinned
-            raise AssertionError(
-                "D2b interim lock could NOT RUN: otaman_core.routing is not "
-                "importable, but otaman-core is a pinned dependency — so this "
-                "is an environment fault, not an absent sibling. A lock that "
-                "does not execute is the unguarded duplicate it was added to "
-                f"prevent. Underlying error: {exc}"
-            ) from exc
-        return DataClassification
-
-    def test_members_and_values_match_core_exactly(self):
-        core_dc = self._core_routing()
-        mine = [(m.name, m.value) for m in DataClassification]
-        theirs = [(m.name, m.value) for m in core_dc]
-        assert mine == theirs, (
-            "DataClassification has DRIFTED from otaman_core.routing while both "
-            "definitions exist (design D2b). This gates PHI routing — reconcile "
-            f"before merging.\n  adapters: {mine}\n  core:     {theirs}"
+        assert AdapterCapabilities.__module__ == caps.__name__, (
+            "AdapterCapabilities is the DECLARATION and stays canonical here "
+            "(D2b). If this moved to core, the split has been undone."
         )
-
-    def test_both_enums_remain_str_backed(self):
-        core_dc = self._core_routing()
-        for label, enum_cls in (("adapters", DataClassification), ("core", core_dc)):
-            assert issubclass(enum_cls, str), (
-                f"{label}'s DataClassification is no longer a `str` enum. While "
-                "two definitions exist, cross-repo membership relies on string "
-                "equality: rule 1 compares a core-typed classification against "
-                "this repo's compliance tuple. Dropping `str` (e.g. 'fixing' "
-                "UP042 to a non-str base) breaks PHI clearance silently — the "
-                "members still match, and every equality assertion still passes."
-            )
-            # issubclass(..., str) is True for StrEnum too, so it alone does not
-            # catch a switch to it. core-agent's assertion (20261225T192123),
-            # adopted here: StrEnum changes __str__ to the bare value, which is
-            # a wire-format change even though membership still crosses.
-            assert str(enum_cls.PHI) == "DataClassification.PHI", (
-                f"{label}'s DataClassification looks like a StrEnum: str() "
-                f"returned {str(enum_cls.PHI)!r} rather than 'DataClassification.PHI'. "
-                "Membership still crosses, so every other assertion here passes, "
-                "but str()/f-string rendering of a classification changed — "
-                "check anything that serialises one before accepting this."
-            )
-
-    def test_cross_class_membership_matches_same_class_membership(self):
-        """A core-typed classification must resolve against an adapters-typed tuple."""
-        core_dc = self._core_routing()
-        caps = AdapterCapabilities.for_levels(
-            DataClassification.INTERNAL,
-            DataClassification.SENSITIVE,
+        assert DataClassification.__module__ == "otaman_core.routing", (
+            "DataClassification is the VOCABULARY and is canonical in "
+            "otaman_core.routing (D2b). A local definition reappearing here is "
+            "the duplication the migration removed, in the type gating PHI."
         )
-        # cleared tiers must be seen as cleared when named by core's enum
-        assert core_dc.SENSITIVE in caps.compliance
-        assert caps.clears(core_dc.SENSITIVE) is True
-        # and uncleared tiers must stay refused — the direction that matters
-        assert core_dc.PHI not in caps.compliance
-        assert caps.clears(core_dc.PHI) is False
