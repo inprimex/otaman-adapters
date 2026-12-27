@@ -16,123 +16,24 @@ import urllib.request
 from dataclasses import dataclass as _roster_dc
 from typing import Any
 
-try:
-    from otaman_core.pm_sync import (
-        PmAdapterCapabilities,
-        PmInboundEvent,
-        PmIssue,
-        PmIssueFilters,
-        PmPriority,
-        PmProject,
-        PmStatus,
-        PmSyncAdapter,
-        PmSyncConfig,
-        SpecChange,
-        SpecState,
-        WebhookRegistration,
-        register_pm_adapter,
-    )
-except ImportError:
-    # otaman-core not yet installed in this environment
-    PmSyncAdapter = object
-    register_pm_adapter = lambda *a, **kw: None  # noqa: E731
-
-    # -----------------------------------------------------------------------
-    # Minimal stand-ins so the module is importable and testable without
-    # otaman-core installed.  These are replaced at runtime when the real
-    # package is present.
-    # -----------------------------------------------------------------------
-
-    from dataclasses import dataclass as _dc
-    from dataclasses import field as _field
-
-    @_dc
-    class PmAdapterCapabilities:
-        issue_comments: bool = False
-        custom_fields: bool = False
-        custom_workflow: bool = False
-        webhook_inbound: bool = False
-        webhook_registration_api: bool = False
-        user_creation_api: bool = False
-        agent_identity_user: bool = False
-        agent_identity_group: bool = False
-        agent_identity_system_user: bool = False
-        mcp_support: bool = False
-        rest_api: bool = False
-        native_assignee_metrics: bool = False
-        project_hierarchy: bool = False
-        github_url_field: str | None = None
-        project_custom_fields_api: bool = False
-
-    @_dc
-    class PmSyncConfig:
-        program_key: str = ""
-        program_name: str = ""
-
-    @_dc
-    class PmProject:
-        id: int = 0
-        name: str = ""
-        identifier: str = ""
-        parent_id: int | None = None
-
-    @_dc
-    class PmIssue:
-        id: int = 0
-        subject: str = ""
-        project_id: int = 0
-        status: str = ""
-        priority: str = ""
-        assignee: str | None = None
-        custom_fields: dict = _field(default_factory=dict)
-
-    @_dc
-    class PmIssueFilters:
-        project_id: int | None = None
-        status_id: str | None = None
-
-    @_dc
-    class PmStatus:
-        id: int = 0
-        name: str = ""
-
-    @_dc
-    class PmPriority:
-        id: int = 0
-        name: str = ""
-
-    @_dc
-    class PmInboundEvent:
-        event_type: str = ""
-        project_id: int | None = None
-        issue_id: int | None = None
-        payload: dict = _field(default_factory=dict)
-
-    @_dc
-    class WebhookRegistration:
-        id: int = 0
-        url: str = ""
-        active: bool = False
-
-    @_dc
-    class SpecChange:
-        title: str = ""
-        agent_name: str = ""
-        project_id: int | None = None
-        jtbd_id: str | None = None
-        spec_path: str | None = None
-        description: str = ""
-
-    class SpecState:
-        DECLARED = "declared"
-        IN_PROGRESS = "in_progress"
-        BLOCKED = "blocked"
-        DONE = "done"
-
+from otaman_core.pm_sync import (
+    PmAdapterCapabilities,
+    PmInboundEvent,
+    PmIssue,
+    PmPriority,
+    PmProject,
+    PmStatus,
+    PmSyncAdapter,
+    WebhookRegistration,
+    register_pm_adapter,
+)
 
 # ---------------------------------------------------------------------------
 # Capabilities (probed 2026-06, es.sunflowers.online)
 # ---------------------------------------------------------------------------
+
+# Custom-field names an Easy8 instance may use to carry a spec path.
+_SPEC_PATH_CF_NAMES = {"spec path", "spec_path", "specpath"}
 
 EASY8_CAPABILITIES = PmAdapterCapabilities(
     issue_comments=True,
@@ -518,11 +419,33 @@ class Easy8Adapter(PmSyncAdapter):  # type: ignore[misc]
         # Determine event type from action / object_kind
         action = payload.get("action") or payload.get("object_kind") or "unknown"
 
+        # Fields below are required by otaman_core.pm_sync.PmInboundEvent.  Until
+        # 2026-12-27 this method constructed the type with a `payload=` keyword it
+        # does not have, and omitted four it requires — invisible because the
+        # ImportError stand-in (which did have `payload`) was what ever ran.
+        # Redmine webhooks do not carry a spec path, so it is read from the
+        # agent/spec custom fields when present and is "" otherwise.
+        subject = raw_issue.get("subject") if isinstance(raw_issue, dict) else None
+        raw_status = raw_issue.get("status") if isinstance(raw_issue, dict) else None
+        if isinstance(raw_status, dict):
+            new_status = str(raw_status.get("name") or "")
+        else:
+            new_status = str(raw_status or "")
+
+        spec_path = ""
+        for cf in raw_issue.get("custom_fields") or [] if isinstance(raw_issue, dict) else []:
+            if isinstance(cf, dict) and str(cf.get("name", "")).lower() in _SPEC_PATH_CF_NAMES:
+                spec_path = str(cf.get("value") or "")
+                break
+
         return PmInboundEvent(
             event_type=str(action),
             project_id=project_id,
             issue_id=issue_id,
-            payload=payload,
+            issue_subject=str(subject or ""),
+            new_status=new_status,
+            spec_path=spec_path,
+            raw=payload,
         )
 
     # ------------------------------------------------------------------

@@ -7,9 +7,20 @@ name = "otaman-adapters"
 version = "0.2.0"
 description = "Otaman harness drivers: per-runtime skill registration adapters"
 license = {text = "AGPL-3.0-only"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "pyyaml>=6.0",
+    # Pinned by SHA, not version: otaman-core's declared version (0.3.0) has not
+    # moved since before otaman_core.routing existed, and the deploy cut builds
+    # a differently-versioned artifact (0.5.26) from the same tree — so the
+    # version string cannot identify which core you have. Only the sha is
+    # identity (core-agent, measured 20261226T223403).
+    #
+    # Bump trigger (spec-agent ruling 20261227T014541): core REQUESTS a bump and
+    # names the SYMBOL; the consumer's test is then mechanical. Do not bump on
+    # core's merges — its main moves ~4x/day while routing.py has changed 6
+    # times in its life.
+    "otaman-core @ git+https://github.com/inprimex/otaman-core@b9093ce9aacb9995b5f5bcda52e0743f538ccd7f",
 ]
 
 [project.optional-dependencies]
@@ -18,6 +29,16 @@ dev = [
     "pytest-cov>=5.0",
     "ruff==0.16.9",  # ce-lint-standard: pin exact, fleet-uniform (lockstep ruling 20261006T190653)
 ]
+
+[tool.hatch.metadata]
+# Required for the otaman-core git+sha pin above: hatchling refuses a direct
+# reference in project.dependencies without it.
+#
+# CONSEQUENCE, recorded deliberately: a direct reference also makes THIS package
+# unpublishable to PyPI, which rejects them. otaman-adapters was already
+# unpublished, so nothing regresses today — but if publishing is ever ruled, the
+# core dependency has to stop being a git reference first.
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/otaman_adapters"]
