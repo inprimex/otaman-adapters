@@ -1,32 +1,28 @@
 """Adapter capability declarations for the Otaman routing contract.
 
-This module defines ``DataClassification`` and ``AdapterCapabilities`` — the
-types that adapters use to declare which data sensitivity tiers their default
-backend is certified to handle.
+This module defines ``AdapterCapabilities`` — how an adapter declares which
+data sensitivity tiers its default backend is certified to handle — and
+re-exports ``DataClassification``, the vocabulary those tiers are drawn from,
+from its canonical home in ``otaman_core.routing``.
 
 **Source of truth — the two types differ, and conflating them is the error
 this paragraph exists to prevent.**  ``routing-compliance-intersection``
-design D2 first ruled both canonical here; its own correction (ruled
-2026-12-25, recorded as D2b) split them:
+design D2 first ruled both canonical here; its correction (D2b) split them,
+and the migration completed 2026-12-27:
 
 * ``AdapterCapabilities`` — **canonical here.**  The DECLARATION: which
   clearances a given adapter grants.  It lives in this module and nowhere
   else; there is no such class in ``otaman-core``.  Every consumer asserts
   against the ``compliance`` field on this class, never a local copy.
-* ``DataClassification`` — **canonical in** ``otaman_core.routing`` (core
-  #154).  The VOCABULARY: the tiers a declaration draws from.  The copy below
-  is a deliberate, locked interim, not the home.
+* ``DataClassification`` — **canonical in** ``otaman_core.routing``, and
+  imported from there above.  The VOCABULARY: the tiers a declaration draws
+  from.  The local copy that stood here during the migration is gone, along
+  with the equality lock that held it to core's.
 
-The migration of the enum is held (D2b part 1) because core publishes no
-artifact a consumer can import — no publish workflow, newest tag predates the
-routing module, PyPI 404s.  Whether this package accepts a hard dependency on
-core once that is solved is adapters-agent's call (D2b part 3) and is taken
-when the migration is scheduled, not under release pressure.
-
-While both definitions exist, ``TestInterimVocabularyDuplicationLock`` asserts
-they agree — members, wire values, ``str`` backing, and the cross-class
-membership rule 1 actually relies on.  Two definitions with that lock are a
-stated interim; two without it are the defect (D2b part 2).
+``otaman-core`` is pinned by sha in ``project.dependencies`` — not by version,
+which cannot identify a core build (its declared version has not moved since
+before the routing module existed).  Per spec-agent's ruling 20261227T014541,
+core REQUESTS a pin bump and names the symbol; do not bump on core's merges.
 
 **Canonical spelling**: the field is ``compliance``.  ``allowed_classifications``
 and ``compliance_clearances`` are known drift spellings from the router
@@ -36,39 +32,13 @@ research docs and are not valid here; see ``TestComplianceVocabularySeam``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
 
+# Re-exported: `DataClassification` is core's as of the vocabulary move, but
+# consumers importing it from `otaman_adapters` keep working. `AdapterCapabilities`
+# below is still ours and still authoritative.
+from otaman_core.routing import DataClassification
 
-class DataClassification(str, Enum):
-    """Ordered sensitivity tiers for data handled in a task.
-
-    **Not canonical here.**  The canonical home is ``otaman_core.routing``
-    (design D2b, superseding D2's original ruling).  This definition is a
-    locked interim copy, kept only because core publishes no importable
-    artifact yet, and deleted — not relaxed — when the migration lands.
-
-    Byte-identical to core's by requirement, and held that way by
-    ``TestInterimVocabularyDuplicationLock``.  Do not edit a member or a value
-    here without making the same edit in core: this enum gates PHI routing,
-    and the two are compared across repos by string equality.
-
-    INTERNAL   — non-public data with no regulatory label; suitable for any
-                 backend the operator has vetted.
-    SENSITIVE  — commercially sensitive / contractually restricted data; no
-                 specific regulation, but confidentiality obligations exist.
-    PII        — Personally Identifiable Information (GDPR/CCPA); requires a
-                 signed Data Processing Agreement (DPA) with the backend.
-    PHI        — Protected Health Information (HIPAA); requires a signed BAA.
-    REGULATED  — Catch-all for non-PHI regulated data: PCI-DSS, ITAR/EAR,
-                 EU sovereign requirements, government-classified content.
-                 Typically requires on-premises or sovereignty-certified cloud.
-    """
-
-    INTERNAL = "internal"
-    SENSITIVE = "sensitive"
-    PII = "pii"
-    PHI = "phi"
-    REGULATED = "regulated"
+__all__ = ["AdapterCapabilities", "DataClassification"]
 
 
 @dataclass(frozen=True)
